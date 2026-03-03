@@ -1,0 +1,179 @@
+﻿using System.Collections;
+using System.Collections.Generic;
+using UnityEngine;
+
+// Controls a single room: closes corridors when player enters, spawns a wave of enemies,
+// waits until all spawned enemies are defeated, then re-opens corridors and marks room complete.
+[RequireComponent(typeof(BoxCollider2D))]
+public class RoomController : MonoBehaviour
+{
+    [HideInInspector] public RectInt roomGridRect; // grid coords
+    [HideInInspector] public Vector2 roomMinWorld;
+    [HideInInspector] public Vector2 roomMaxWorld;
+
+    public GameObject enemyPrefab;
+    public GameObject blockerPrefab; // optional, falls back to simple collider if null
+    public int minEnemies = 3;
+    public int maxEnemies = 6;
+    public float spawnInterval = 0.6f;
+    [Header("Spawn Placement")]
+    [Tooltip("Radius used to check for free space when spawning an enemy")]
+    [SerializeField] float spawnCheckRadius = 0.6f;
+    [Tooltip("Max attempts to find a non-overlapping spawn position inside the room")]
+    [SerializeField] int maxSpawnAttempts = 20;
+
+    List<Vector2> entrancePositions = new List<Vector2>();
+    List<GameObject> activeEnemies = new List<GameObject>();
+    List<GameObject> blockers = new List<GameObject>();
+
+    bool completed = false;
+    bool active = false;
+
+    void Reset()
+    {
+        var bc = GetComponent<BoxCollider2D>();
+        bc.isTrigger = true;
+    }
+
+    void Start()
+    {
+        var bc = GetComponent<BoxCollider2D>();
+        bc.isTrigger = true;
+    }
+
+    public void Initialize(RectInt gridRect, List<Vector2> entranceWorlds, GameObject enemyPrefab, GameObject blockerPrefab, int minEnemies, int maxEnemies, float spawnInterval)
+    {
+        this.roomGridRect = gridRect;
+        this.entrancePositions = new List<Vector2>(entranceWorlds);
+        this.enemyPrefab = enemyPrefab;
+        this.blockerPrefab = blockerPrefab;
+        this.minEnemies = minEnemies;
+        this.maxEnemies = maxEnemies;
+        this.spawnInterval = spawnInterval;
+
+        // compute world bounds
+        float worldXmin = gridRect.xMin - (RoomGeneratorStatic.MapWidth / 2f) + 0.5f;
+        float worldYmin = gridRect.yMin - (RoomGeneratorStatic.MapHeight / 2f) + 0.5f;
+        float worldXmax = (gridRect.xMax - 1) - (RoomGeneratorStatic.MapWidth / 2f) + 0.5f;
+        float worldYmax = (gridRect.yMax - 1) - (RoomGeneratorStatic.MapHeight / 2f) + 0.5f;
+        roomMinWorld = new Vector2(worldXmin, worldYmin);
+        roomMaxWorld = new Vector2(worldXmax, worldYmax);
+
+        // configure trigger collider to cover the room
+        var bc = GetComponent<BoxCollider2D>();
+        Vector2 size = new Vector2((gridRect.width), (gridRect.height));
+        bc.size = size;
+        bc.offset = new Vector2((gridRect.xMin + gridRect.xMax) / 2f - RoomGeneratorStatic.MapWidth / 2f, (gridRect.yMin + gridRect.yMax) / 2f - RoomGeneratorStatic.MapHeight / 2f);
+        bc.isTrigger = true;
+    }
+
+    void OnTriggerEnter2D(Collider2D other)
+    {
+        if (completed || active)
+            return;
+
+        // detect player by PlayerMovement component
+        var player = other.GetComponentInParent<PlayerMovement>();
+        if (player != null)
+        {
+            StartCoroutine(RunRoomSequence());
+        }
+    }
+
+    IEnumerator RunRoomSequence()
+    {
+        active = true;
+        // close corridors
+        CreateBlockers();
+
+        // spawn enemies
+        int total = Random.Range(minEnemies, maxEnemies + 1);
+        for (int i = 0; i < total; i++)
+        {
+            SpawnEnemy();
+            yield return new WaitForSeconds(spawnInterval);
+        }
+
+        // wait until all enemies are destroyed
+        while (activeEnemies.Count > 0)
+        {
+            activeEnemies.RemoveAll(e => e == null);
+            yield return null;
+        }
+
+        // open corridors
+        RemoveBlockers();
+        completed = true;
+        active = false;
+        // optionally mark visually; leave for user
+        yield break;
+    }
+
+    void SpawnEnemy()
+    {
+        if (enemyPrefab == null) return;
+        // Try to find a free position inside the room that doesn't overlap other colliders or enemies
+        Vector2 spawnPos = Vector2.zero;
+        bool found = false;
+        for (int attempt = 0; attempt < maxSpawnAttempts; attempt++)
+        {
+            float x = Random.Range(roomMinWorld.x + 0.5f, roomMaxWorld.x - 0.5f);
+            float y = Random.Range(roomMinWorld.y + 0.5f, roomMaxWorld.y - 0.5f);
+            spawnPos = new Vector2(x, y);
+
+            // check 2D physics overlap at this position
+            var hit = Physics2D.OverlapCircle(spawnPos, spawnCheckRadius);
+            if (hit == null)
+            {
+                found = true;
+                break;
+            }
+        }
+
+        // instantiate at the chosen position (even if overlap not found after attempts)
+        var go = Instantiate(enemyPrefab, new Vector3(spawnPos.x, spawnPos.y, 0f), Quaternion.identity, transform);
+        activeEnemies.Add(go);
+    }
+
+    void CreateBlockers()
+    {
+        foreach (var pos in entrancePositions)
+        {
+            GameObject b = null;
+            if (blockerPrefab != null)
+                b = Instantiate(blockerPrefab, new Vector3(pos.x, pos.y, 0f), Quaternion.identity, transform);
+            else
+            {
+                b = new GameObject("Blocker");
+                b.transform.parent = transform;
+                b.transform.position = new Vector3(pos.x, pos.y, 0f);
+                var sr = b.AddComponent<SpriteRenderer>();
+                sr.sprite = RoomGeneratorStatic.FallbackSprite;
+                sr.color = Color.black;
+                sr.sortingLayerName = "Walls";
+                sr.sortingOrder = 2;
+                var bc = b.AddComponent<BoxCollider2D>();
+                bc.isTrigger = false;
+            }
+            try { b.tag = "obstical"; } catch { }
+            blockers.Add(b);
+        }
+    }
+
+    void RemoveBlockers()
+    {
+        foreach (var b in blockers)
+        {
+            if (b != null) Destroy(b);
+        }
+        blockers.Clear();
+    }
+}
+
+// Helper static reference to share map dimensions and fallback sprite without circular dependency.
+public static class RoomGeneratorStatic
+{
+    public static int MapWidth = 120;
+    public static int MapHeight = 80;
+    public static Sprite FallbackSprite;
+}

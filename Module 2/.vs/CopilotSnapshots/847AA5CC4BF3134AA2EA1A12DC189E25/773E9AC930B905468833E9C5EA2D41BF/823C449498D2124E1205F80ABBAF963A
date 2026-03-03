@@ -1,0 +1,88 @@
+﻿using UnityEngine;
+
+public enum BulletColor
+{
+    Red = 0xFF0000,
+    Blue = 0x00FF00,
+    Green = 0x0000FF
+}
+
+public class PlayerShooting : MonoBehaviour
+{
+    [SerializeField] Transform firePoint;
+    [SerializeField] GameObject projectilePrefab;
+
+    [Header("Gun")]
+    [SerializeField] GameObject gunObject;
+
+    [Header("Custom Color (not a Unity Color)")]
+    [SerializeField] BulletColor bulletColor = BulletColor.Red;
+
+    [Header("Projectile")]
+    [SerializeField] float projectileSpeed = 12f;
+    [SerializeField] float fireCooldown = 0.2f; // seconds between shots
+
+    float lastFireTime = -999f;
+
+    void Update()
+    {
+        if (projectilePrefab == null || firePoint == null)
+            return;
+
+        if (Input.GetButton("Fire1") && Time.time >= lastFireTime + fireCooldown)
+        {
+            Shoot();
+            lastFireTime = Time.time;
+        }
+    }
+
+    void Shoot()
+    {
+        var proj = Instantiate(projectilePrefab, firePoint.position, firePoint.rotation);
+
+        // Try 2D Rigidbody first
+        var rb2d = proj.GetComponent<Rigidbody2D>();
+        if (rb2d != null)
+        {
+            rb2d.velocity = firePoint.up * projectileSpeed;
+            // Apply current gun color to the instantiated projectile (sprite or renderer)
+            ApplyColorToObject(proj, GetColorFromEnum(bulletColor));
+            return;
+        }
+
+        ApplyColorToObject(proj, GetColorFromEnum(bulletColor));
+    }
+
+    public void changeColor(BulletColor newColor)
+    {
+        bulletColor = newColor;
+    }
+
+    // Convert the enum's underlying integer (hex) to a Unity Color
+    Color GetColorFromEnum(BulletColor c)
+    {
+        int hex = (int)c;
+        int r = (hex >> 16) & 0xFF;
+        int g = (hex >> 8) & 0xFF;
+        int b = hex & 0xFF;
+        return new Color(r / 255f, g / 255f, b / 255f, 1f);
+    }
+
+    // Apply color to SpriteRenderers and Mesh Renderers on the object and its children
+    void ApplyColorToObject(GameObject obj, Color color)
+    {
+        if (obj == null)
+            return;
+
+        var srs = obj.GetComponentsInChildren<SpriteRenderer>(true);
+        foreach (var sr in srs)
+            sr.color = color;
+
+        var rends = obj.GetComponentsInChildren<Renderer>(true);
+        foreach (var r in rends)
+        {
+            if (r.material != null)
+                r.material.color = color;
+        }
+    }
+}

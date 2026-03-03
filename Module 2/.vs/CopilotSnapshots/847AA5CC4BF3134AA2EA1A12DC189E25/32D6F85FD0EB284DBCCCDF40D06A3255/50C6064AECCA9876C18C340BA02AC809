@@ -1,0 +1,207 @@
+﻿using UnityEngine;
+
+public enum EnemyType
+{
+    Melee,
+    Ranged
+}
+
+public class EnemyController : MonoBehaviour
+{
+    [SerializeField] EnemyType enemyType = EnemyType.Melee;
+
+    [Header("Target")]
+    [SerializeField] Transform playerTarget;
+
+    [Header("Movement")]
+    [SerializeField] float speed = 3f;
+    [Header("Avoidance")]
+    [Tooltip("Radius to search for nearby enemies to avoid piling up")]
+    [SerializeField] float separationRadius = 0.8f;
+    [Tooltip("How strongly enemies steer away from nearby enemies")]
+    [SerializeField] float separationStrength = 0.6f;
+
+    [Header("Spawn")]
+    [Tooltip("Initial local scale applied to the enemy when spawned. Can be changed in inspector or via SetSize().")]
+    [SerializeField] Vector3 initialScale = new Vector3(1f, 1f, 1f);
+
+    [Header("Melee")]
+    [SerializeField] float attackRange = 1.2f;
+
+    [Header("Ranged")]
+    [SerializeField] float shootRange = 8f;
+    [SerializeField] float projectileSpeed = 10f;
+    [SerializeField] Transform firePoint;
+    [SerializeField] GameObject projectilePrefab;
+    [SerializeField] int projectileDamage = 10;
+    [Header("Shooting")]
+    [SerializeField] float fireCooldown = 1f;
+    [Tooltip("Max random jitter added/subtracted to the cooldown to desynchronize enemies")]
+    [SerializeField] float fireCooldownJitter = 0.5f;
+
+    [Header("Enemy Color (affects enemy and its bullets)")]
+    [SerializeField] BulletColor enemyColor = BulletColor.Red;
+
+    // Expose the enemy color for other scripts (read-only)
+    public BulletColor EnemyColor => enemyColor;
+
+    // Next allowed fire time (includes random jitter). Initialized in Start().
+    float nextFireTime = 0f;
+
+    static readonly Color[] BulletColorValues =
+    {
+        new Color(1f, 0f, 0f, 1f), // Red
+        new Color(0f, 0f, 1f, 1f), // Blue
+        new Color(0f, 1f, 0f, 1f)  // Green
+    };
+
+
+    void Start()
+    {
+        if (playerTarget == null)
+        {
+            var p = FindObjectOfType<PlayerMovement>();
+            if (p != null)
+                playerTarget = p.transform;
+        }
+
+        transform.localScale = initialScale;
+
+        ApplyColorToObject(gameObject, BulletColorValues[(int)enemyColor]);
+
+        // initialize nextFireTime with a random offset so multiple enemies don't fire in sync
+        nextFireTime = Time.time + Random.Range(0f, fireCooldown);
+    }
+
+    // Initialize enemy properties when spawned by a spawner
+    public void Initialize(BulletColor color, EnemyType type)
+    {
+        enemyColor = color;
+        enemyType = type;
+
+        ApplyColorToObject(gameObject, BulletColorValues[(int)enemyColor]);
+
+        // desynchronize shooting
+        nextFireTime = Time.time + Random.Range(0f, fireCooldown);
+    }
+
+    void Update()
+    {
+        if (playerTarget == null)
+            return;
+
+        Vector3 toPlayer = playerTarget.position - transform.position;
+        float dist = toPlayer.magnitude;
+
+        // Compute separation away from nearby enemies to avoid stacking
+        Vector2 separation = Vector2.zero;
+        var hits = Physics2D.OverlapCircleAll(transform.position, separationRadius);
+        foreach (var h in hits)
+        {
+            if (h == null) continue;
+            if (h.gameObject == gameObject) continue;
+            var other = h.GetComponentInParent<EnemyController>();
+            if (other == null) continue;
+            Vector2 diff = (Vector2)transform.position - (Vector2)h.transform.position;
+            float d = diff.magnitude;
+            if (d > 0.0001f)
+                separation += diff.normalized / d; // stronger push when closer
+        }
+        if (separation.sqrMagnitude > 0.0001f)
+            separation = separation.normalized * separationStrength;
+
+        if (enemyType == EnemyType.Melee)
+        {
+            if (dist > attackRange)
+            {
+                Vector3 targetPos = playerTarget.position + (Vector3)separation;
+                transform.position = Vector3.MoveTowards(transform.position, targetPos, speed * Time.deltaTime);
+            }
+            else
+            {
+                // In range: attack (placeholder)
+                Attack();
+            }
+        }
+        else
+        {
+            if (dist > shootRange)
+            {
+                Vector3 targetPos = playerTarget.position + (Vector3)separation;
+                transform.position = Vector3.MoveTowards(transform.position, targetPos, speed * Time.deltaTime);
+            }
+            else
+            {
+                if (Time.time >= nextFireTime)
+                {
+                    Shoot();
+                    // schedule next shot with jitter
+                    float jitter = Random.Range(-fireCooldownJitter, fireCooldownJitter);
+                    nextFireTime = Time.time + Mathf.Max(0.05f, fireCooldown + jitter);
+                }
+            }
+        }
+
+        if (toPlayer.sqrMagnitude > 0.0001f)
+        {
+            float angle = Mathf.Atan2(toPlayer.y, toPlayer.x) * Mathf.Rad2Deg - 90f;
+            transform.rotation = Quaternion.Euler(0f, 0f, angle);
+        }
+    }
+
+    void Attack()
+    {
+        // Placeholder for melee attack behavior. Hook in damage, animations, etc. later.
+        // For now just a debug log to show the enemy is in attack range.
+        Debug.Log($"{name} attacking player");
+    }
+
+    void Shoot()
+    {
+        var proj = Instantiate(projectilePrefab, firePoint.position, firePoint.rotation);
+
+        var rb2d = proj.GetComponent<Rigidbody2D>();
+        if (rb2d != null)
+        {
+            rb2d.linearVelocity = firePoint.up * projectileSpeed;
+        }
+
+        // Ensure projectile knows it is an enemy projectile and set damage if component exists
+        var p = proj.GetComponent<Projectile>();
+        if (p != null)
+        {
+            p.isPlayerBullet = false;
+            p.damage = projectileDamage;
+        }
+        return;
+    }
+
+    void ApplyColorToObject(GameObject obj, Color color)
+    {
+        if (obj == null)
+            return;
+
+        var sr = obj.GetComponent<SpriteRenderer>();
+        if (sr != null)
+        {
+            sr.color = color;
+            // Ensure enemy sprites render above tiles
+            sr.sortingLayerName = "Actors";
+            sr.sortingOrder = 10;
+        }
+    }
+
+    public void SetSize(Vector3 scale)
+    {
+        initialScale = scale;
+        transform.localScale = scale;
+    }
+
+    void OnDrawGizmosSelected()
+    {
+        Gizmos.color = Color.red;
+        Gizmos.DrawWireSphere(transform.position, attackRange);
+        Gizmos.color = Color.yellow;
+        Gizmos.DrawWireSphere(transform.position, shootRange);
+    }
+}

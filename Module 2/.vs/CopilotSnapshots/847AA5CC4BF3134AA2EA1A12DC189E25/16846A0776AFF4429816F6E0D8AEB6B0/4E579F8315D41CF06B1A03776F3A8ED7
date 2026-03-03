@@ -1,0 +1,17 @@
+﻿using UnityEngine;
+
+// Attach this to your projectile prefab. It destroys the projectile when it collides
+// with any GameObject that has the specified tag (default: "obstical").
+public class BulletDestroyOnHit : MonoBehaviour
+{
+    [SerializeField] string obstacleTag = "obstical";
+
+    // Use trigger callbacks for kinematic projectiles or trigger colliders.
+    void OnTriggerEnter2D(Collider2D other)
+    {
+        if (other.gameObject.CompareTag(obstacleTag))
+        {
+            Destroy(gameObject);
+        }
+    }
+}

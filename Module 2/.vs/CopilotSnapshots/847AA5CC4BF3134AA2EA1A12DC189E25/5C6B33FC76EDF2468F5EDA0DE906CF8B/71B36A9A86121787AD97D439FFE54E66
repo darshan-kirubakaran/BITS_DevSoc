@@ -1,0 +1,418 @@
+﻿using System.Collections.Generic;
+using UnityEngine;
+
+// Generates a simple rectangular-room dungeon each run.
+// Rooms are axis-aligned rectangles and corridors are straight horizontal/vertical lines only.
+// Assign optional floorPrefab/wallPrefab in the Inspector. If null the generator will create simple colored sprites.
+public class RoomGenerator : MonoBehaviour
+{
+    [Header("Map Size")]
+    [SerializeField] int mapWidth = 120;
+    [SerializeField] int mapHeight = 80;
+
+    [Header("Rooms")]
+    [SerializeField] int maxRooms = 18;
+    [SerializeField] int minRoomSize = 6;
+    [SerializeField] int maxRoomSize = 20;
+
+    [Header("Generation")]
+    [SerializeField] bool generateOnStart = true;
+    [SerializeField] bool useRandomSeed = true;
+    [SerializeField] int seed = 12345;
+
+    [Header("Corridors")]
+    [Tooltip("Width of carved corridors in tiles (must be >= 1)")]
+    [SerializeField] int corridorWidth = 2;
+
+    [Header("Prefabs (optional)")]
+    [SerializeField] GameObject floorPrefab;
+    [SerializeField] GameObject wallPrefab;
+    [SerializeField] GameObject orbPrefab;
+    [SerializeField] GameObject healOrbPrefab;
+    [Header("Spawning")]
+    [SerializeField] GameObject enemyPrefab;
+    [SerializeField] GameObject blockerPrefab; // optional prefab for corridor blockers
+    [SerializeField] int minEnemiesPerRoom = 3;
+    [SerializeField] int maxEnemiesPerRoom = 6;
+    [SerializeField] float enemySpawnInterval = 0.6f;
+
+    [Header("Tile Colors (used if no prefabs assigned)")]
+    [SerializeField] Color floorColor = new Color(0.9f, 0.9f, 0.9f);
+    [SerializeField] Color wallColor = new Color(0.2f, 0.2f, 0.2f);
+
+    int[,] map; // 0 = empty, 1 = floor
+    List<RectInt> rooms = new List<RectInt>();
+
+    Sprite fallbackSprite;
+
+    void Start()
+    {
+        if (generateOnStart)
+            Generate();
+    }
+
+    // Public entry to regenerate at runtime
+    public void Generate()
+    {
+        if (!useRandomSeed)
+            Random.InitState(seed);
+        else
+            Random.InitState(System.Environment.TickCount);
+
+        Prepare();
+        CreateRooms();
+        ConnectRooms();
+        InstantiateMapObjects();
+        // expose static helpers used by RoomController
+        RoomControllerStaticSetup();
+        // create RoomController objects for each room
+        CreateRoomControllers();
+        // Place the player in the center of a random room (if a player exists in the scene)
+        PlacePlayerInRandomRoom();
+    }
+
+    void RoomControllerStaticSetup()
+    {
+        RoomGeneratorStatic.MapWidth = mapWidth;
+        RoomGeneratorStatic.MapHeight = mapHeight;
+        RoomGeneratorStatic.FallbackSprite = fallbackSprite;
+    }
+
+    void CreateRoomControllers()
+    {
+        for (int i = 0; i < rooms.Count; i++)
+        {
+            var room = rooms[i];
+            // compute perimeter neighbor positions that are corridor entrances
+            var entrances = new List<Vector2>();
+
+            // top and bottom
+            for (int x = room.xMin; x < room.xMax; x++)
+            {
+                int topY = room.yMax; // tile just above room
+                if (topY < mapHeight && map[x, topY] == 1)
+                    entrances.Add(GridToWorld(x, topY));
+
+                int botY = room.yMin - 1; // tile just below room
+                if (botY >= 0 && map[x, botY] == 1)
+                    entrances.Add(GridToWorld(x, botY));
+            }
+
+            // left and right
+            for (int y = room.yMin; y < room.yMax; y++)
+            {
+                int rightX = room.xMax; // tile right of room
+                if (rightX < mapWidth && map[rightX, y] == 1)
+                    entrances.Add(GridToWorld(rightX, y));
+
+                int leftX = room.xMin - 1; // tile left of room
+                if (leftX >= 0 && map[leftX, y] == 1)
+                    entrances.Add(GridToWorld(leftX, y));
+            }
+
+            // remove duplicates
+            for (int a = entrances.Count - 1; a >= 0; a--)
+            {
+                for (int b = 0; b < a; b++)
+                {
+                    if (Vector2.Distance(entrances[a], entrances[b]) < 0.1f)
+                    {
+                        entrances.RemoveAt(a);
+                        break;
+                    }
+                }
+            }
+
+            // create controller object
+            var rcGO = new GameObject($"Room_{i}");
+            rcGO.transform.parent = transform;
+            var rc = rcGO.AddComponent<RoomController>();
+            // assign orb and heal orb prefabs so the room can spawn orbs
+            rc.orbPrefab = orbPrefab ?? wallPrefab;
+            rc.healOrbPrefab = healOrbPrefab ?? wallPrefab;
+            // add BoxCollider2D is added by RoomController via RequireComponent
+            rc.Initialize(room, entrances, enemyPrefab, blockerPrefab ?? wallPrefab, minEnemiesPerRoom, maxEnemiesPerRoom, enemySpawnInterval);
+        }
+    }
+
+    Vector2 GridToWorld(int x, int y)
+    {
+        float worldX = x - mapWidth / 2f + 0.5f;
+        float worldY = y - mapHeight / 2f + 0.5f;
+        return new Vector2(worldX, worldY);
+    }
+
+    void PlacePlayerInRandomRoom()
+    {
+        if (rooms == null || rooms.Count == 0)
+            return;
+
+        var player = FindObjectOfType<PlayerMovement>();
+        if (player == null)
+            return;
+
+        int idx = Random.Range(0, rooms.Count);
+        Vector2 centerF = rooms[idx].center;
+        Vector2Int center = Vector2Int.RoundToInt(centerF);
+
+        float worldX = center.x - mapWidth / 2f + 0.5f;
+        float worldY = center.y - mapHeight / 2f + 0.5f;
+
+        var rb2d = player.GetComponent<Rigidbody2D>();
+        if (rb2d != null)
+        {
+            rb2d.position = new Vector2(worldX, worldY);
+            rb2d.linearVelocity = Vector2.zero;
+        }
+        else
+        {
+            var t = player.transform;
+            t.position = new Vector3(worldX, worldY, t.position.z);
+        }
+    }
+
+    void Prepare()
+    {
+        map = new int[mapWidth, mapHeight];
+        rooms.Clear();
+
+        // create a simple 1x1 white sprite for fallback rendering
+        if (fallbackSprite == null)
+        {
+            var tex = new Texture2D(1, 1);
+            tex.SetPixel(0, 0, Color.white);
+            tex.Apply();
+            fallbackSprite = Sprite.Create(tex, new Rect(0, 0, 1, 1), new Vector2(0.5f, 0.5f), 1f);
+        }
+
+        // Clear previous generated children (so re-generation replaces the old map)
+        for (int i = transform.childCount - 1; i >= 0; --i)
+        {
+            DestroyImmediate(transform.GetChild(i).gameObject);
+        }
+    }
+
+    void CreateRooms()
+    {
+        int attempts = 0;
+        while (rooms.Count < maxRooms && attempts < maxRooms * 10)
+        {
+            attempts++;
+            int w = Random.Range(minRoomSize, maxRoomSize + 1);
+            int h = Random.Range(minRoomSize, maxRoomSize + 1);
+            int x = Random.Range(1, mapWidth - w - 1);
+            int y = Random.Range(1, mapHeight - h - 1);
+
+            RectInt newRoom = new RectInt(x, y, w, h);
+
+            bool overlaps = false;
+            foreach (var r in rooms)
+            {
+                // add a 1-tile buffer so rooms don't touch directly
+                if (r.Overlaps(newRoom) || r.Overlaps(new RectInt(newRoom.xMin - 1, newRoom.yMin - 1, newRoom.width + 2, newRoom.height + 2)))
+                {
+                    overlaps = true;
+                    break;
+                }
+            }
+
+            if (!overlaps)
+            {
+                rooms.Add(newRoom);
+                CarveRoom(newRoom);
+            }
+        }
+    }
+
+    void CarveRoom(RectInt room)
+    {
+        for (int i = room.xMin; i < room.xMax; i++)
+        {
+            for (int j = room.yMin; j < room.yMax; j++)
+            {
+                map[i, j] = 1; // floor
+            }
+        }
+    }
+
+    void ConnectRooms()
+    {
+        if (rooms.Count == 0)
+            return;
+        // Use a simple Prim-like spanning tree to connect rooms with exactly (rooms.Count - 1) corridors.
+        // This ensures each room is connected once into the tree and avoids multiple parallel corridors.
+        int n = rooms.Count;
+        var centers = new List<Vector2Int>(n);
+        for (int i = 0; i < n; i++)
+            centers.Add(Vector2Int.RoundToInt(rooms[i].center));
+
+        var connected = new List<int> { 0 };
+        var remaining = new HashSet<int>();
+        for (int i = 1; i < n; i++) remaining.Add(i);
+
+        while (remaining.Count > 0)
+        {
+            int bestA = -1, bestB = -1;
+            float bestDist = float.MaxValue;
+
+            foreach (int a in connected)
+            {
+                foreach (int b in remaining)
+                {
+                    float d = (centers[a] - centers[b]).sqrMagnitude;
+                    if (d < bestDist)
+                    {
+                        bestDist = d;
+                        bestA = a;
+                        bestB = b;
+                    }
+                }
+            }
+
+            if (bestA == -1 || bestB == -1)
+                break;
+
+            // connect bestA <-> bestB
+            CarveCorridor(centers[bestA], centers[bestB], corridorWidth);
+
+            connected.Add(bestB);
+            remaining.Remove(bestB);
+        }
+    }
+
+    void CarveCorridor(Vector2Int a, Vector2Int b, int width)
+    {
+        // Straight axis-aligned corridor: horizontal then vertical (L-shaped)
+        int x1 = a.x;
+        int y1 = a.y;
+        int x2 = b.x;
+        int y2 = b.y;
+
+        // clamp width
+        if (width < 1) width = 1;
+
+        // Determine offsets so we carve exactly 'width' tiles thick
+        int startOffset = -(width / 2);
+        int endOffset = startOffset + width - 1;
+
+        // horizontal band at y1
+        for (int x = Mathf.Min(x1, x2); x <= Mathf.Max(x1, x2); x++)
+        {
+            for (int dy = startOffset; dy <= endOffset; dy++)
+            {
+                int yy = y1 + dy;
+                if (xxInBounds(x) && yyInBounds(yy)) map[x, yy] = 1;
+            }
+        }
+
+        // vertical band at x2
+        for (int y = Mathf.Min(y1, y2); y <= Mathf.Max(y1, y2); y++)
+        {
+            for (int dx = startOffset; dx <= endOffset; dx++)
+            {
+                int xx = x2 + dx;
+                if (xxInBounds(xx) && yyInBounds(y)) map[xx, y] = 1;
+            }
+        }
+    }
+
+    bool xxInBounds(int x) => x >= 0 && x < mapWidth;
+    bool yyInBounds(int y) => y >= 0 && y < mapHeight;
+
+    void InstantiateMapObjects()
+    {
+        Transform floorParent = new GameObject("Floor").transform;
+        floorParent.parent = transform;
+        Transform wallParent = new GameObject("Walls").transform;
+        wallParent.parent = transform;
+
+        for (int x = 0; x < mapWidth; x++)
+        {
+            for (int y = 0; y < mapHeight; y++)
+            {
+                if (map[x, y] == 1)
+                {
+                    var pos = new Vector3(x - mapWidth / 2f + 0.5f, y - mapHeight / 2f + 0.5f, 0f);
+                    CreateTile(floorPrefab, floorParent, pos, floorColor, "FloorTile", false);
+                }
+                else
+                {
+                    // place wall if adjacent to floor
+                    if (IsAdjacentToFloor(x, y))
+                    {
+                        var pos = new Vector3(x - mapWidth / 2f + 0.5f, y - mapHeight / 2f + 0.5f, 0f);
+                        CreateTile(wallPrefab, wallParent, pos, wallColor, "WallTile", true);
+                    }
+                }
+            }
+        }
+    }
+
+    bool IsAdjacentToFloor(int x, int y)
+    {
+        int[] dx = { -1, 1, 0, 0 };
+        int[] dy = { 0, 0, -1, 1 };
+        for (int i = 0; i < 4; i++)
+        {
+            int nx = x + dx[i];
+            int ny = y + dy[i];
+            if (nx >= 0 && nx < mapWidth && ny >= 0 && ny < mapHeight)
+            {
+                if (map[nx, ny] == 1)
+                    return true;
+            }
+        }
+        return false;
+    }
+
+    void CreateTile(GameObject prefab, Transform parent, Vector3 position, Color color, string baseName, bool addCollider)
+    {
+        GameObject go;
+        if (prefab != null)
+        {
+            go = Instantiate(prefab, position, Quaternion.identity, parent);
+            go.name = baseName;
+            // Ensure prefab sprite renderers are assigned to the proper sorting layer/order
+            var srsPrefab = go.GetComponentsInChildren<SpriteRenderer>(true);
+            foreach (var psr in srsPrefab)
+            {
+                psr.sortingLayerName = addCollider ? "Walls" : "Floor";
+                psr.sortingOrder = addCollider ? 1 : 0;
+            }
+        }
+        else
+        {
+            go = new GameObject(baseName);
+            go.transform.parent = parent;
+            go.transform.position = position;
+            var sr = go.AddComponent<SpriteRenderer>();
+            sr.sprite = fallbackSprite;
+            sr.color = color;
+            sr.sortingLayerName = addCollider ? "Walls" : "Floor";
+            sr.sortingOrder = addCollider ? 1 : 0;
+        }
+        
+        // If requested, ensure a 2D collider exists on the tile so it blocks movement.
+        if (addCollider)
+        {
+            // Check for any Collider2D on the object or its children
+            var existing = go.GetComponentInChildren<Collider2D>(true);
+            if (existing == null)
+            {
+                var bc = go.AddComponent<BoxCollider2D>();
+                bc.isTrigger = false;
+                // BoxCollider2D default size (1,1) matches our tile sprite size.
+            }
+            // Try to set the tag to match obstacle tag used by projectiles. If the tag doesn't exist
+            // this will throw in Unity; catch and ignore so generation still succeeds.
+            try
+            {
+                go.tag = "obstical";
+            }
+            catch
+            {
+                // Tag not defined in TagManager — ignore. The user can add the tag in the editor.
+            }
+        }
+    }
+}

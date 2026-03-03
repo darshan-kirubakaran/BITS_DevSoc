@@ -1,0 +1,33 @@
+﻿using UnityEngine;
+
+public class CameraMovement : MonoBehaviour
+{
+    // The target the camera will follow. Assign in inspector or it will be found at Start.
+    public Transform target;
+
+    // Keep initial offset so camera preserves its z and any designer-set offset.
+    Vector3 offset;
+
+    void Start()
+    {
+        if (target == null)
+        {
+            var player = FindObjectOfType<PlayerMovement>();
+            if (player != null)
+                target = player.transform;
+        }
+
+        if (target != null)
+            offset = transform.position - target.position;
+    }
+
+    void LateUpdate()
+    {
+        if (target == null)
+            return;
+
+        Vector3 newPos = target.position + offset;
+        newPos.z = transform.position.z;
+        transform.position = newPos;
+    }
+}

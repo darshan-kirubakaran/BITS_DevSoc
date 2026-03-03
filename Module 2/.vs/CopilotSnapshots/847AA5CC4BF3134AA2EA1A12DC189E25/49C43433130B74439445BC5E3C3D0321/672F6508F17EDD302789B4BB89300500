@@ -1,0 +1,21 @@
+﻿using UnityEngine;
+
+// Simple projectile mover: attach this to your projectile prefab. It will move the projectile
+// straight in its local 'up' direction. Configure speed and lifetime in the Inspector.
+public class ProjectileMovement : MonoBehaviour
+{
+    [SerializeField] float speed = 12f;
+    [SerializeField] float lifetime = 5f;
+
+    void Start()
+    {
+        if (lifetime > 0f)
+            Destroy(gameObject, lifetime);
+    }
+
+    void Update()
+    {
+        // Move straight in local up direction. If your prefab's forward is different, change to forward/right.
+        transform.Translate(Vector3.up * speed * Time.deltaTime, Space.Self);
+    }
+}

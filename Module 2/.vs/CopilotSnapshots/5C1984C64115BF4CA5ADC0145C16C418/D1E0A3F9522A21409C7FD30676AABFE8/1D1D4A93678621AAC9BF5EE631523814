@@ -1,0 +1,84 @@
+﻿using UnityEngine;
+
+[RequireComponent(typeof(Rigidbody2D))]
+public class PlayerMovement : MonoBehaviour
+{
+    [Header("Movement")]
+    [SerializeField] float acceleration = 50f;
+    [SerializeField] float maxSpeed = 7f;
+    [SerializeField] float linearDrag = 3f; // how quickly velocity bleeds when no input
+
+    [Header("Rotation")]
+    [SerializeField] float rotationSpeed = 20f; // higher = snappier rotation to cursor
+
+    Rigidbody2D rb;
+
+    Vector2 moveInput;
+    float targetRotation;
+
+
+
+    private void Awake()
+    {
+        rb = GetComponent<Rigidbody2D>();
+        rb.gravityScale = 0f;
+        rb.linearDamping = 0f; // we implement custom drag for more control
+        rb.angularDamping = 0f;
+    }
+
+    void Start()
+    {
+        // nothing needed here yet
+    }
+
+    void Update()
+    {
+        // Read raw input for responsive control
+        moveInput.x = Input.GetAxisRaw("Horizontal");
+        moveInput.y = Input.GetAxisRaw("Vertical");
+        moveInput = Vector2.ClampMagnitude(moveInput, 1f);
+
+        // Compute target rotation to face mouse cursor
+        var cam = Camera.main;
+        if (cam != null)
+        {
+            Vector3 mouseWorld = cam.ScreenToWorldPoint(Input.mousePosition);
+            Vector2 dir = (mouseWorld - transform.position);
+            if (dir.sqrMagnitude > 0.001f)
+            {
+                targetRotation = Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg - 90f; // sprite up = facing
+            }
+        }
+
+        // Boost input (space)
+        // no boost input; movement controlled by WASD/arrow keys and physics
+    }
+
+    void FixedUpdate()
+    {
+        // Apply movement force
+        if (moveInput.sqrMagnitude > 0.001f)
+        {
+            Vector2 force = moveInput.normalized * acceleration;
+            rb.AddForce(force);
+        }
+        else
+        {
+            // apply custom linear drag when no input to create inertia/damping
+            Vector2 damping = -rb.linearVelocity * linearDrag * Time.fixedDeltaTime;
+            rb.AddForce(damping, ForceMode2D.Force);
+        }
+
+        // (no boost) -- movement handled by continuous forces above
+
+        // Clamp max speed
+        if (rb.linearVelocity.sqrMagnitude > maxSpeed * maxSpeed)
+        {
+            rb.linearVelocity = rb.linearVelocity.normalized * maxSpeed;
+        }
+
+        // Smooth rotation towards mouse
+        float newRotation = Mathf.LerpAngle(rb.rotation, targetRotation, rotationSpeed * Time.fixedDeltaTime);
+        rb.MoveRotation(newRotation);
+    }
+}

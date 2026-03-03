@@ -1,0 +1,88 @@
+﻿using UnityEngine;
+
+public class Projectile : MonoBehaviour
+{
+    public bool isPlayerBullet = false;
+    public int damage = 10;
+    public BulletColor bulletColor = BulletColor.Red;
+
+    [SerializeField] string obstacleTag = "obstical";
+
+    void OnTriggerEnter2D(Collider2D other)
+    {
+        HandleCollision(other.gameObject);
+    }
+
+    void OnCollisionEnter2D(Collision2D collision)
+    {
+        HandleCollision(collision.gameObject);
+    }
+
+    void HandleCollision(GameObject other)
+    {
+        if (other == null) return;
+
+        if (other.CompareTag("orb"))
+        {
+            if (isPlayerBullet)
+            {
+                var orb = other.GetComponent<Orb>() ?? other.GetComponentInParent<Orb>();
+                if (orb != null)
+                {
+                    var ps = FindObjectOfType<PlayerShooting>();
+                    if (ps != null)
+                        ps.changeColor(orb.OrbColor);
+
+                    Destroy(orb.gameObject);
+                    Destroy(gameObject);
+                    return;
+                }
+            }
+        }
+
+        if (other.CompareTag(obstacleTag))
+        {
+            Destroy(gameObject);
+            return;
+        }
+
+        var health = other.GetComponent<Health>();
+        if (health == null)
+            health = other.GetComponentInParent<Health>();
+
+        if (health == null)
+            return;
+
+        bool targetIsPlayer = other.CompareTag("player");
+        bool targetIsEnemy = other.CompareTag("enemy");
+
+        if (isPlayerBullet && targetIsEnemy)
+        {
+            var enemy = other.GetComponent<EnemyController>() ?? other.GetComponentInParent<EnemyController>();
+            if (enemy != null)
+            {
+                if (enemy.EnemyColor == bulletColor)
+                {
+                    health.TakeDamage(damage);
+                    Destroy(gameObject);
+                }
+                else
+                {
+                    OnColorMismatch(other);
+                }
+            }
+        }
+        else if (!isPlayerBullet && targetIsPlayer)
+        {
+            health.TakeDamage(damage);
+            Destroy(gameObject);
+        }
+    }
+
+    // Called when a player bullet hits an enemy but the colors don't match.
+    // Empty placeholder for user to implement custom behavior later.
+    void OnColorMismatch(GameObject target)
+    {
+        // Intentionally left empty — implement effects or logic when colors don't match.
+    }
+}

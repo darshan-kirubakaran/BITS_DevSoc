@@ -1,0 +1,80 @@
+﻿using UnityEngine;
+
+[RequireComponent(typeof(Rigidbody2D))]
+public class PlayerMovement : MonoBehaviour
+{
+    [Header("Movement")]
+    [SerializeField] float thrust = 60f;                // force applied when input is pressed
+    [SerializeField] float maxSpeed = 8f;               // top speed
+    [SerializeField] float brakingDamping = 5f;         // how quickly velocity is reduced when no input
+    [SerializeField] float reverseThrustMultiplier = 0.6f; // reduced thrust when moving opposite
+
+    [Header("Aiming / Rotation")]
+    [SerializeField] float rotationSpeed = 720f;        // degrees per second when turning to mouse
+
+    Rigidbody2D rb;
+    Camera mainCam;
+
+    Vector2 moveInput;
+
+    private void Awake()
+    {
+        rb = GetComponent<Rigidbody2D>();
+        mainCam = Camera.main;
+
+        // Make sure physics settings give inertia. Keep Rigidbody2D drag low and rely on our damping.
+        rb.drag = 0f;
+        rb.angularDrag = 0f;
+    }
+
+    void Update()
+    {
+        // Read raw input for crisp control (WASD / Arrow keys)
+        moveInput = new Vector2(Input.GetAxisRaw("Horizontal"), Input.GetAxisRaw("Vertical")).normalized;
+
+        // Aim towards mouse position
+        if (mainCam != null)
+        {
+            Vector3 mouseWorld = mainCam.ScreenToWorldPoint(Input.mousePosition);
+            Vector2 direction = (mouseWorld - transform.position);
+            if (direction.sqrMagnitude > 0.001f)
+            {
+                float targetAngle = Mathf.Atan2(direction.y, direction.x) * Mathf.Rad2Deg - 90f;
+                float angle = Mathf.MoveTowardsAngle(transform.eulerAngles.z, targetAngle, rotationSpeed * Time.deltaTime);
+                transform.rotation = Quaternion.Euler(0f, 0f, angle);
+            }
+        }
+    }
+
+    void FixedUpdate()
+    {
+        // Apply thrust based on input
+        if (moveInput.sqrMagnitude > 0.0001f)
+        {
+            float appliedThrust = thrust;
+
+            // If the input is opposite to current velocity, reduce thrust (gives heavier turning/braking feel)
+            if (rb.velocity.sqrMagnitude > 0.01f)
+            {
+                float dot = Vector2.Dot(rb.velocity.normalized, moveInput);
+                if (dot < 0f) appliedThrust *= reverseThrustMultiplier;
+            }
+
+            rb.AddForce(moveInput * appliedThrust * Time.fixedDeltaTime, ForceMode2D.Force);
+        }
+        else
+        {
+            // When no input, apply damping to create a satisfying drift/inertia feel
+            rb.velocity = Vector2.MoveTowards(rb.velocity, Vector2.zero, brakingDamping * Time.fixedDeltaTime);
+        }
+
+        // Clamp maximum speed
+        if (rb.velocity.magnitude > maxSpeed)
+        {
+            rb.velocity = rb.velocity.normalized * maxSpeed;
+        }
+    }
+
+    // Optional: expose current speed for other systems
+    public float CurrentSpeed => rb != null ? rb.velocity.magnitude : 0f;
+}

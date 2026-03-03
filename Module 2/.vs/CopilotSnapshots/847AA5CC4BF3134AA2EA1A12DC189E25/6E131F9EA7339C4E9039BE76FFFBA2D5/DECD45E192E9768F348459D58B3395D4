@@ -1,0 +1,72 @@
+﻿using UnityEngine;
+
+public class Projectile : MonoBehaviour
+{
+    public bool isPlayerBullet = false;
+    public int damage = 10;
+    public BulletColor bulletColor = BulletColor.Red;
+
+    [SerializeField] string obstacleTag = "obstical";
+
+    void OnTriggerEnter2D(Collider2D other)
+    {
+        HandleCollision(other.gameObject);
+    }
+
+    void OnCollisionEnter2D(Collision2D collision)
+    {
+        HandleCollision(collision.gameObject);
+    }
+
+    void HandleCollision(GameObject other)
+    {
+        if (other == null) return;
+
+        if (!string.IsNullOrEmpty(obstacleTag) && other.CompareTag(obstacleTag))
+        {
+            Destroy(gameObject);
+            return;
+        }
+
+        // Try to find a Health component on the target
+        var health = other.GetComponent<Health>();
+        if (health == null)
+            health = other.GetComponentInParent<Health>();
+
+        if (health == null)
+            return;
+
+        bool targetIsPlayer = other.GetComponent<PlayerMovement>() != null || other.GetComponentInParent<PlayerMovement>() != null;
+        bool targetIsEnemy = other.GetComponent<EnemyController>() != null || other.GetComponentInParent<EnemyController>() != null;
+
+        if (isPlayerBullet && targetIsEnemy)
+        {
+            // If this is a player's bullet, only damage the enemy when colors match.
+            var enemy = other.GetComponent<EnemyController>() ?? other.GetComponentInParent<EnemyController>();
+            if (enemy != null)
+            {
+                if (enemy.EnemyColor == bulletColor)
+                {
+                    health.TakeDamage(damage);
+                    Destroy(gameObject);
+                }
+                else
+                {
+                    // Colors don't match: call placeholder for custom behavior.
+                    OnColorMismatch(other);
+                }
+            }
+            else
+            {
+                // No EnemyController found — fallback to damaging.
+                health.TakeDamage(damage);
+                Destroy(gameObject);
+            }
+        }
+        else if (!isPlayerBullet && targetIsPlayer)
+        {
+            health.TakeDamage(damage);
+            Destroy(gameObject);
+        }
+    }
+}

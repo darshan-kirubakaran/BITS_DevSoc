@@ -1,0 +1,29 @@
+﻿using UnityEngine;
+
+public class PlayerShooting : MonoBehaviour
+{
+    [SerializeField] Transform firePoint;
+    [SerializeField] GameObject projectilePrefab;
+    [Header("Projectile")]
+    [SerializeField] float projectileSpeed = 12f;
+    [SerializeField] float fireCooldown = 0.2f; // seconds between shots
+
+    float lastFireTime = -999f;
+
+    void Update()
+    {
+        if (projectilePrefab == null || firePoint == null)
+            return;
+
+        if (Input.GetButton("Fire1") && Time.time >= lastFireTime + fireCooldown)
+        {
+            Shoot();
+            lastFireTime = Time.time;
+        }
+    }
+
+    void Shoot()
+    {
+        Instantiate(projectilePrefab, firePoint.position, firePoint.rotation);
+    }
+}

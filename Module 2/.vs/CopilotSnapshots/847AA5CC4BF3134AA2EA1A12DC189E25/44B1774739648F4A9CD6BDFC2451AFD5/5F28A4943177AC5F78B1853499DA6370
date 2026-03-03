@@ -1,0 +1,57 @@
+﻿using UnityEngine;
+
+// Responsible for applying damage when projectile hits an object with Health.
+// Set isPlayerBullet from the spawner (player or enemy) and damage amount.
+public class Projectile : MonoBehaviour
+{
+    public bool isPlayerBullet = false;
+    public int damage = 10;
+
+    void OnTriggerEnter2D(Collider2D other)
+    {
+        HandleCollision(other.gameObject);
+    }
+
+    void OnCollisionEnter2D(Collision2D collision)
+    {
+        HandleCollision(collision.gameObject);
+    }
+
+    void OnTriggerEnter(Collider other)
+    {
+        HandleCollision(other.gameObject);
+    }
+
+    void OnCollisionEnter(Collision collision)
+    {
+        HandleCollision(collision.gameObject);
+    }
+
+    void HandleCollision(GameObject other)
+    {
+        if (other == null) return;
+
+        // Try to find a Health component on the target
+        var health = other.GetComponent<Health>();
+        if (health == null)
+            health = other.GetComponentInParent<Health>();
+
+        if (health == null)
+            return; // nothing to damage
+
+        // Determine type of target
+        bool targetIsPlayer = other.GetComponent<PlayerMovement>() != null || other.GetComponentInParent<PlayerMovement>() != null;
+        bool targetIsEnemy = other.GetComponent<EnemyController>() != null || other.GetComponentInParent<EnemyController>() != null;
+
+        if (isPlayerBullet && targetIsEnemy)
+        {
+            health.TakeDamage(damage);
+            Destroy(gameObject);
+        }
+        else if (!isPlayerBullet && targetIsPlayer)
+        {
+            health.TakeDamage(damage);
+            Destroy(gameObject);
+        }
+    }
+}

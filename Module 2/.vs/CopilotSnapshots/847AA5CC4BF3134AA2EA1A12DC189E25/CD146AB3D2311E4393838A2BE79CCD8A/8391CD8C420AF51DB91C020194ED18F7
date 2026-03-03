@@ -1,0 +1,97 @@
+﻿using UnityEngine;
+using UnityEngine.SceneManagement;
+
+// Simple UI manager to control main menu, win and end panels and game start.
+public class UIManager : MonoBehaviour
+{
+    [Header("Panels")]
+    [Tooltip("Main menu panel containing Play/Quit buttons")] 
+    public GameObject mainMenuPanel;
+    [Tooltip("Win panel displayed when player wins")] 
+    public GameObject winPanel;
+    [Tooltip("End/lose panel displayed when player dies")] 
+    public GameObject endPanel;
+
+    [Header("References")]
+    [Tooltip("Optional RoomGenerator to trigger generation when Play is pressed")]
+    public RoomGenerator roomGenerator;
+
+    [Header("Behavior")]
+    [Tooltip("If true the game will be paused (Time.timeScale=0) while the main menu or end/win panels are shown")]
+    public bool pauseTimeOnMenu = true;
+
+    void Awake()
+    {
+        // Ensure panels are in a known state at startup
+        if (mainMenuPanel != null)
+            mainMenuPanel.SetActive(true);
+        if (winPanel != null)
+            winPanel.SetActive(false);
+        if (endPanel != null)
+            endPanel.SetActive(false);
+
+        if (pauseTimeOnMenu)
+            Time.timeScale = 0f; // pause game until player clicks Play
+    }
+
+    // Hook this to your Play button OnClick
+    public void OnPlayPressed()
+    {
+        if (mainMenuPanel != null)
+            mainMenuPanel.SetActive(false);
+
+        if (pauseTimeOnMenu)
+            Time.timeScale = 1f;
+
+        if (roomGenerator != null)
+            roomGenerator.Generate();
+    }
+
+    // Hook this to your Quit button OnClick
+    public void OnQuitPressed()
+    {
+        Application.Quit();
+#if UNITY_EDITOR
+        UnityEditor.EditorApplication.isPlaying = false;
+#endif
+    }
+
+    // Hook this to your Play Again button OnClick (reloads the current scene)
+    public void OnPlayAgainPressed()
+    {
+        if (pauseTimeOnMenu)
+            Time.timeScale = 1f;
+        SceneManager.LoadScene(SceneManager.GetActiveScene().name);
+    }
+
+    // Called by game code when the player wins
+    public void ShowWin()
+    {
+        if (winPanel != null)
+            winPanel.SetActive(true);
+        if (pauseTimeOnMenu)
+            Time.timeScale = 0f;
+    }
+
+    // Called by game code when the player loses
+    public void ShowEnd()
+    {
+        if (endPanel != null)
+            endPanel.SetActive(true);
+        if (pauseTimeOnMenu)
+            Time.timeScale = 0f;
+    }
+
+    // Optional helpers
+    public void HideWin()
+    {
+        if (winPanel != null)
+            winPanel.SetActive(false);
+    }
+
+    public void HideEnd()
+    {
+        if (endPanel != null)
+            endPanel.SetActive(false);
+    }
+}

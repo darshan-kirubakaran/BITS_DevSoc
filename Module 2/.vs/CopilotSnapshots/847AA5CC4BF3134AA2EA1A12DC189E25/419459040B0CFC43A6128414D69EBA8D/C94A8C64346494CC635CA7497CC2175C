@@ -1,0 +1,41 @@
+﻿using UnityEngine;
+
+public class CameraMovement : MonoBehaviour
+{
+    [SerializeField] Transform target;
+
+    [Header("Smoothing")]
+    [Tooltip("Approximate time for the camera to reach the target position (seconds)")]
+    [SerializeField] float smoothTime = 0.12f;
+
+    Vector3 offset;
+    Vector3 velocity = Vector3.zero;
+
+    void Start()
+    {
+        // If target not assigned in inspector, try to find a PlayerMovement in the scene
+        if (target == null)
+        {
+            var player = FindObjectOfType<PlayerMovement>();
+            if (player != null)
+                target = player.transform;
+        }
+
+        if (target != null)
+            offset = transform.position - target.position;
+        else
+            Debug.LogWarning("CameraMovement: no target assigned. Drag a Transform into the Inspector or add a PlayerMovement to the scene.");
+    }
+
+    void LateUpdate()
+    {
+        if (target == null)
+            return;
+
+        Vector3 targetPos = target.position + offset;
+        targetPos.z = transform.position.z; // preserve camera Z
+
+        // Smoothly move the camera towards the target position
+        transform.position = Vector3.SmoothDamp(transform.position, targetPos, ref velocity, smoothTime);
+    }
+}

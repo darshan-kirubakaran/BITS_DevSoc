@@ -1,0 +1,27 @@
+﻿using UnityEngine;
+
+// Simple bullet destroyer. Use the custom BulletColor enum to tag this projectile with a color
+// (not a Unity Color). The enum values are exposed in the Inspector for assignment.
+public enum BulletColor
+{
+    Red,
+    Blue,
+    Green
+}
+
+public class BulletDestroyOnHit : MonoBehaviour
+{
+    [SerializeField] string obstacleTag = "obstical";
+
+    [Header("Custom Color (not a Unity Color)")]
+    [SerializeField] BulletColor bulletColor = BulletColor.Red;
+
+    // Use trigger callbacks for kinematic projectiles or trigger colliders.
+    void OnTriggerEnter2D(Collider2D other)
+    {
+        if (other.gameObject.CompareTag(obstacleTag))
+        {
+            Destroy(gameObject);
+        }
+    }
+}
